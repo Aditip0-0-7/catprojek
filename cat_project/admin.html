@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>จัดการข้อมูลแมว - Admin Panel</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <style>
+        #preview-img { max-height: 200px; display: none; margin-top: 10px; border-radius: 8px; border: 2px solid #ddd; }
+        .table img { object-fit: cover; border-radius: 5px; }
+    </style>
+</head>
+<body class="bg-light">
+
+    <nav class="navbar navbar-expand-lg navbar-dark bg-dark mb-4 shadow">
+        <div class="container">
+            <span class="navbar-brand">🐱 Admin Panel (จัดการข้อมูล)</span>
+            <button class="btn btn-danger btn-sm" onclick="logout()">ออกจากระบบ</button>
+        </div>
+    </nav>
+
+    <div class="container">
+        <div class="row">
+            <div class="col-md-4 mb-4">
+                <div class="card shadow-sm border-0">
+                    <div class="card-header bg-primary text-white">
+                        <h5 class="mb-0" id="form-title">➕ เพิ่มข้อมูลแมว</h5>
+                    </div>
+                    <div class="card-body">
+                        <form id="catForm" enctype="multipart/form-data">
+                            <input type="hidden" id="id" name="id">
+                            <input type="hidden" id="existing_image" name="existing_image">
+
+                            <div class="mb-2">
+                                <label>ชื่อไทย *</label>
+                                <input type="text" id="name_th" name="name_th" class="form-control" required placeholder="เช่น แมวโคราช">
+                            </div>
+                            <div class="mb-2">
+                                <label>ชื่ออังกฤษ</label>
+                                <input type="text" id="name_en" name="name_en" class="form-control" placeholder="เช่น Korat Cat">
+                            </div>
+                            <div class="mb-2">
+                                <label>คำอธิบาย</label>
+                                <textarea id="description" name="description" class="form-control" rows="3"></textarea>
+                            </div>
+                            <div class="mb-2">
+                                <label>ลักษณะทั่วไป</label>
+                                <textarea id="characteristics" name="characteristics" class="form-control" rows="2"></textarea>
+                            </div>
+                            <div class="mb-2">
+                                <label>คำแนะนำการเลี้ยงดู</label>
+                                <textarea id="care_instructions" name="care_instructions" class="form-control" rows="2"></textarea>
+                            </div>
+                            
+                            <div class="mb-2">
+                                <label>รูปภาพ</label>
+                                <input type="file" id="image_file" name="image_file" class="form-control" accept="image/*" onchange="previewImage(this)">
+                                <img id="preview-img" src="" alt="Preview">
+                            </div>
+
+                            <div class="mb-3 form-check form-switch">
+                                <input class="form-check-input" type="checkbox" id="is_visible" name="is_visible" checked>
+                                <label class="form-check-label" for="is_visible">แสดงผลบนหน้าเว็บ</label>
+                            </div>
+
+                            <div class="d-grid gap-2">
+                                <button type="submit" class="btn btn-success">💾 บันทึกข้อมูล</button>
+                                <button type="button" onclick="resetForm()" class="btn btn-secondary d-none" id="btn-cancel">ยกเลิกการแก้ไข</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-md-8">
+                <div class="card shadow-sm border-0">
+                    <div class="card-header bg-white">
+                        <h5 class="mb-0">📋 รายการแมวทั้งหมด</h5>
+                    </div>
+                    <div class="card-body p-0">
+                        <div class="table-responsive">
+                            <table class="table table-hover align-middle mb-0">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th width="80">รูป</th>
+                                        <th>ชื่อ</th>
+                                        <th width="100">สถานะ</th>
+                                        <th width="150">จัดการ</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="admin-list">
+                                    </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- 1. ตรวจสอบ Login (Security) ---
+        if (localStorage.getItem('is_logged_in') !== 'true') {
+            window.location.href = 'login.html';
+        }
+
+        function logout() {
+            Swal.fire({
+                title: 'ยืนยันออกจากระบบ?', icon: 'question', showCancelButton: true, confirmButtonText: 'ใช่, ออกจากระบบ'
+            }).then((res) => {
+                if (res.isConfirmed) {
+                    localStorage.clear();
+                    window.location.href = 'login.html';
+                }
+            });
+        }
+
+        // --- 2. ตัวแปรเก็บข้อมูลแมว (Global Variable) ---
+        // ช่วยให้กด Edit แล้วข้อมูลไม่พัง แม้จะมีเว้นบรรทัดหรืออักขระพิเศษ
+        let catsData = []; 
+        const API_URL = 'api/cats.php';
+
+        document.addEventListener("DOMContentLoaded", loadCats);
+
+        // --- โหลดข้อมูล ---
+        function loadCats() {
+            fetch(API_URL)
+                .then(res => res.json())
+                .then(data => {
+                    catsData = data; // เก็บลงตัวแปร Global
+                    const list = document.getElementById('admin-list');
+                    list.innerHTML = '';
+                    
+                    data.forEach(cat => {
+                        const statusBadge = cat.is_visible == 1 
+                            ? '<span class="badge bg-success">แสดง</span>' 
+                            : '<span class="badge bg-secondary">ซ่อน</span>';
+                        
+                        const img = cat.image_url 
+                            ? `<img src="${cat.image_url}" width="60" height="60">` 
+                            : '<span class="text-muted">-</span>';
+
+                        // ใช้ cat.id ส่งไปหาฟังก์ชัน prepareEdit (ปลอดภัยกว่าส่งทั้งก้อน)
+                        list.innerHTML += `
+                            <tr>
+                                <td class="p-2 text-center">${img}</td>
+                                <td>
+                                    <div class="fw-bold">${cat.name_th}</div>
+                                    <small class="text-muted">${cat.name_en}</small>
+                                </td>
+                                <td>${statusBadge}</td>
+                                <td>
+                                    <button class="btn btn-sm btn-warning me-1" onclick="prepareEdit(${cat.id})">✏️ แก้ไข</button>
+                                    <button class="btn btn-sm btn-danger" onclick="deleteCat(${cat.id})">🗑️ ลบ</button>
+                                </td>
+                            </tr>
+                        `;
+                    });
+                })
+                .catch(err => console.error(err));
+        }
+
+        // --- บันทึกข้อมูล (Add / Update) ---
+        document.getElementById('catForm').addEventListener('submit', function(e) {
+            e.preventDefault();
+            
+            const formData = new FormData(this);
+            // แปลง Checkbox เป็น 1 หรือ 0
+            formData.set('is_visible', document.getElementById('is_visible').checked ? '1' : '0');
+
+            fetch(API_URL, { method: 'POST', body: formData })
+                .then(res => res.json())
+                .then(res => {
+                    if(res.status === 'success') {
+                        Swal.fire({ icon: 'success', title: 'สำเร็จ', text: res.message, timer: 1500, showConfirmButton: false });
+                        loadCats();
+                        resetForm();
+                    } else {
+                        Swal.fire('Error', res.message, 'error');
+                    }
+                })
+                .catch(err => console.error(err));
+        });
+
+        // --- เตรียมข้อมูลเพื่อแก้ไข (Safe Mode) ---
+        function prepareEdit(id) {
+            // ค้นหาข้อมูลจากตัวแปร Global ด้วย ID
+            const cat = catsData.find(c => c.id == id);
+            if (!cat) return;
+
+            document.getElementById('form-title').innerText = "✏️ แก้ไขข้อมูล: " + cat.name_th;
+            document.getElementById('id').value = cat.id;
+            document.getElementById('name_th').value = cat.name_th;
+            document.getElementById('name_en').value = cat.name_en;
+            document.getElementById('description').value = cat.description;
+            document.getElementById('characteristics').value = cat.characteristics;
+            document.getElementById('care_instructions').value = cat.care_instructions;
+            document.getElementById('existing_image').value = cat.image_url;
+            document.getElementById('is_visible').checked = (cat.is_visible == 1);
+
+            // จัดการรูปภาพ Preview
+            const preview = document.getElementById('preview-img');
+            if (cat.image_url) {
+                preview.src = cat.image_url;
+                preview.style.display = 'block';
+            } else {
+                preview.style.display = 'none';
+            }
+
+            // แสดงปุ่มยกเลิก
+            document.getElementById('btn-cancel').classList.remove('d-none');
+            
+            // เลื่อนหน้าจอขึ้นบนสุด
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        // --- ลบข้อมูล ---
+        function deleteCat(id) {
+            Swal.fire({
+                title: 'ยืนยันการลบ?', text: "ข้อมูลจะกู้คืนไม่ได้นะ!", icon: 'warning',
+                showCancelButton: true, confirmButtonColor: '#d33', confirmButtonText: 'ลบเลย'
+            }).then((result) => {
+                if (result.isConfirmed) {
+                    fetch(API_URL, {
+                        method: 'POST', // ใช้ POST แต่ส่ง flag ลบ (เพราะบาง Server บล็อค DELETE method)
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ action: 'delete', id: id })
+                    })
+                    .then(res => res.json())
+                    .then(res => {
+                        loadCats();
+                        Swal.fire('ลบแล้ว!', '', 'success');
+                    });
+                }
+            })
+        }
+
+        // --- Helper: พรีวิวรูปภาพก่อนอัปโหลด ---
+        function previewImage(input) {
+            const preview = document.getElementById('preview-img');
+            if (input.files && input.files[0]) {
+                const reader = new FileReader();
+                reader.onload = function(e) { 
+                    preview.src = e.target.result; 
+                    preview.style.display = 'block'; 
+                }
+                reader.readAsDataURL(input.files[0]);
+            } else { 
+                preview.style.display = 'none'; 
+            }
+        }
+
+        // --- ล้างฟอร์ม ---
+        function resetForm() {
+            document.getElementById('catForm').reset();
+            document.getElementById('id').value = '';
+            document.getElementById('existing_image').value = '';
+            document.getElementById('preview-img').style.display = 'none';
+            document.getElementById('form-title').innerText = "➕ เพิ่มข้อมูลแมว";
+            document.getElementById('btn-cancel').classList.add('d-none');
+            document.getElementById('is_visible').checked = true;
+        }
+    </script>
+</body>
+</html>
